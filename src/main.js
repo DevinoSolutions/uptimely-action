@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import * as core from "@actions/core";
-import { createClient, DEFAULT_API_URL } from "./client.js";
+import { createClient, DEFAULT_API_URL, unofficialApiHostWarning } from "./client.js";
 import { HANDLERS, OPERATIONS, OperationError } from "./operations.js";
 
 /** Splits a comma- or newline-separated input into trimmed, non-empty items. */
@@ -110,6 +110,8 @@ export async function run(deps = {}) {
       sleep,
       log,
     });
+    const hostWarning = unofficialApiHostWarning(client.baseUrl);
+    if (hostWarning) c.warning(hostWarning);
     outputs = await HANDLERS[inputs.operation]({
       client,
       inputs,

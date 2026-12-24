@@ -74,9 +74,9 @@ export function defaultPreviewName(github, url) {
  * action creates, e.g. `[uptimely-action:acme/web#42]`. Uptimely's create
  * endpoint takes no labels, and the description is returned by both
  * GET /v1/monitors and the config export, so it is where ownership lives.
- * Name-based reuse, PATCH and delete only ever touch monitors carrying the
- * marker for this repository and pull request. The closing bracket keeps
- * `#4` from matching `#42`.
+ * Name-based reuse, PATCH and delete only ever touch monitors whose description
+ * ENDS with the marker for this repository and pull request (see
+ * trailingMarker). The closing bracket keeps `#4` from matching `#42`.
  */
 export function ownershipMarker(github) {
   const repo = github?.repository || "";
@@ -84,7 +84,24 @@ export function ownershipMarker(github) {
   return `[uptimely-action:${repo}${github?.prNumber ? `#${github.prNumber}` : ""}]`;
 }
 
-const isOwned = (m, marker) => typeof m?.description === "string" && m.description.includes(marker);
+/**
+ * The ownership marker a description ends with ("" when it does not end with
+ * one). The action always writes the marker last, after a space, so only that
+ * trailing marker counts: text earlier in a description that looks like a
+ * marker (a caller-written description, a hand-made monitor) never does.
+ * Descriptions written by earlier versions of the action end the same way, so
+ * they are still recognised.
+ */
+export function trailingMarker(description) {
+  const match = /(?:^|\s)(\[uptimely-action(?::[^\]\s#]+(?:#[0-9]+)?)?\])\s*$/.exec(String(description ?? ""));
+  return match ? match[1] : "";
+}
+
+const isOwned = (m, marker) => typeof m?.description === "string" && trailingMarker(m.description) === marker;
+
+/** A caller-written description cannot carry marker-shaped text of its own. */
+const withoutMarkers = (text) =>
+  text.replace(/\[(uptimely-action[^\]]*)\]/g, "($1)").replaceAll("[uptimely-action", "(uptimely-action");
 
 /** Oldest first (created_at, then id), so every concurrent run picks the same survivor. */
 function byAge(a, b) {
@@ -359,11 +376,12 @@ export async function createPreviewMonitor(ctx) {
 
   let createdId = "";
   if (owned.length === 0) {
-    const base =
+    const base = withoutMarkers(
       inputs.description ||
-      (github?.repository
-        ? `Preview monitor created by uptimely-action for ${ownerLabel(github)}.`
-        : "Preview monitor created by uptimely-action.");
+        (github?.repository
+          ? `Preview monitor created by uptimely-action for ${ownerLabel(github)}.`
+          : "Preview monitor created by uptimely-action."),
+    );
     const body = {
       name,
       monitor_type: monitorType,

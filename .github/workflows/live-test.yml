@@ -20,7 +20,9 @@ jobs:
     name: check (this commit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: check
         uses: ./
         with:
@@ -29,7 +31,11 @@ jobs:
           monitor-id: ${{ vars.UPTIMELY_TEST_MONITOR_ID }}
           timeout-seconds: 900
           interval-seconds: 15
-      - run: echo "Monitor ${{ steps.check.outputs.monitor-id }} is ${{ steps.check.outputs.status }}"
+      # Outputs reach the script through env:, never by interpolation into run:.
+      - env:
+          MONITOR_ID: ${{ steps.check.outputs.monitor-id }}
+          MONITOR_STATUS: ${{ steps.check.outputs.status }}
+        run: echo "Monitor ${MONITOR_ID} is ${MONITOR_STATUS}"
 
   check-published:
     if: inputs.source == 'published'
@@ -44,4 +50,8 @@ jobs:
           monitor-id: ${{ vars.UPTIMELY_TEST_MONITOR_ID }}
           timeout-seconds: 900
           interval-seconds: 15
-      - run: echo "Monitor ${{ steps.check.outputs.monitor-id }} is ${{ steps.check.outputs.status }}"
+      # Outputs reach the script through env:, never by interpolation into run:.
+      - env:
+          MONITOR_ID: ${{ steps.check.outputs.monitor-id }}
+          MONITOR_STATUS: ${{ steps.check.outputs.status }}
+        run: echo "Monitor ${MONITOR_ID} is ${MONITOR_STATUS}"
