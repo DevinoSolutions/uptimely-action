@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createClient, normalizeBaseUrl, parseRetryAfter, UptimelyApiError, MAX_LIST_PAGES } from "../src/client.js";
+import {
+  createClient,
+  normalizeBaseUrl,
+  parseRetryAfter,
+  UptimelyApiError,
+  unofficialApiHostWarning,
+  MAX_LIST_PAGES,
+} from "../src/client.js";
 import { KEY, json, makeClient, mockFetch, page, problem, monitor, M1 } from "./helpers.js";
 
 describe("the API client", () => {
@@ -159,6 +166,30 @@ describe("the API client", () => {
     const { client, calls } = makeClient({ "GET /v1/monitors": page([monitor("a", "A")], "more") });
     await expect(client.listAll("/v1/monitors")).rejects.toThrow(/at most/);
     expect(calls).toHaveLength(MAX_LIST_PAGES);
+  });
+
+  it("warns when the API key would go to a host that is not Uptimely's", () => {
+    expect(unofficialApiHostWarning("https://app.getuptimely.com")).toBeNull();
+    expect(unofficialApiHostWarning("https://staging.getuptimely.com/api")).toBeNull();
+    expect(unofficialApiHostWarning("https://getuptimely.com")).toBeNull();
+    expect(unofficialApiHostWarning("http://127.0.0.1:8080")).toBeNull();
+    expect(unofficialApiHostWarning("http://localhost:3000")).toBeNull();
+    for (const other of [
+      "https://api.example.com",
+      "https://getuptimely.com.evil.example",
+      "https://evilgetuptimely.com",
+      "https://app.getuptimely.com.evil.example",
+    ]) {
+      expect(unofficialApiHostWarning(other)).toMatch(/not getuptimely\.com.*API key is sent to that host/);
+    }
+  });
+
+  it("api-url must be https; plain http only for a local test server", () => {
+    expect(() => normalizeBaseUrl("http://app.getuptimely.com")).toThrow(/must use https/);
+    expect(() => normalizeBaseUrl("http://127.0.0.1.evil.example")).toThrow(/must use https/);
+    expect(() => normalizeBaseUrl("ftp://app.getuptimely.com")).toThrow(/must use https/);
+    expect(normalizeBaseUrl("http://127.0.0.1:8080/")).toBe("http://127.0.0.1:8080");
+    expect(normalizeBaseUrl("https://app.getuptimely.com@evil.example")).toBe("https://evil.example");
   });
 
   it("parses Retry-After as seconds or an HTTP date", () => {

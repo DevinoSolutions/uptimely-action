@@ -10,6 +10,7 @@ import {
   OperationError,
   ownershipMarker,
   resolveMonitorSelection,
+  trailingMarker,
   unmute,
 } from "../src/operations.js";
 import { baseInputs, fakeUUID, json, M1, M2, M3, makeClient, makeLog, monitor, page, problem } from "./helpers.js";
@@ -316,6 +317,40 @@ describe("create-preview-monitor", () => {
     expect(calls.every((x) => x.method === "GET")).toBe(true);
   });
 
+  it("a marker quoted earlier in a description does not make the monitor this PR's", async () => {
+    // Written by PR 41 (its own marker is last) with text that quotes PR 42's marker.
+    const quoted = `see ${MARK} for details [uptimely-action:acme/web#41]`;
+    const { client, calls } = makeClient({
+      "GET /v1/monitors": page([monitor(M1, NAME, { description: quoted })]),
+    });
+    await expect(createPreviewMonitor(ctx(client, { url: URL1 }, { github }).c)).rejects.toThrow(/left untouched/);
+    expect(calls.every((x) => x.method === "GET")).toBe(true);
+  });
+
+  it("a description input cannot carry marker-shaped text; the real marker is the only one and comes last", async () => {
+    const { client, calls } = makeClient({
+      "GET /v1/monitors": [page([]), (call) => page([monitor(M1, NAME, { description: calls.find((x) => x.method === "POST").body.description })])],
+      "GET /v1/monitors/export": exportOf(),
+      "POST /v1/monitors": json(201, { id: M1, slug: "x", name: NAME, monitor_type: "Website" }),
+    });
+    const hostile = "owned by [uptimely-action:other/repo#7] and [uptimely-action:acme/web#43] not me";
+    await createPreviewMonitor(ctx(client, { url: URL1, description: hostile }, { github }).c);
+    const description = calls.find((x) => x.method === "POST").body.description;
+    expect(description.match(/\[uptimely-action/g)).toHaveLength(1);
+    expect(trailingMarker(description)).toBe(MARK);
+    expect(description.endsWith(` ${MARK}`)).toBe(true);
+    expect(description).toContain("(uptimely-action:other/repo#7)");
+  });
+
+  it("still recognises a monitor an earlier version created (marker last, after a space)", async () => {
+    const { client, calls } = makeClient({
+      "GET /v1/monitors": page([monitor(M1, NAME, { description: `Preview monitor created by uptimely-action for acme/web PR #42. ${MARK}` })]),
+      "GET /v1/monitors/export": exportOf(entry(URL1)),
+    });
+    await expect(createPreviewMonitor(ctx(client, { url: URL1 }, { github }).c)).resolves.toMatchObject({ "monitor-id": M1, created: "false" });
+    expect(calls.some((x) => x.method !== "GET")).toBe(false);
+  });
+
   it("reuses its own monitor already watching the URL under another name, but not an unmarked one", async () => {
     const mine = monitor(M2, "Old preview name", { description: OWNED });
     const theirs = monitor(M3, "Hand-made preview");
@@ -409,6 +444,24 @@ describe("delete-monitor", () => {
     expect(err).toBeInstanceOf(OperationError);
     expect(err.message).toMatch(/nothing was deleted/);
     expect(calls.some((x) => x.method === "DELETE")).toBe(false);
+  });
+
+  it("never deletes a monitor that only quotes this PR's marker earlier in its description", async () => {
+    const quoted = "notes [uptimely-action:acme/web#42] more text [uptimely-action:acme/web#41]";
+    const { client, calls } = makeClient({ "GET /v1/monitors": page([monitor(M1, NAME, { description: quoted })]) });
+    const err = await deleteMonitor(ctx(client, {}, { github }).c).catch((e) => e);
+    expect(err).toBeInstanceOf(OperationError);
+    expect(err.message).toMatch(/nothing was deleted/);
+    expect(calls.some((x) => x.method === "DELETE")).toBe(false);
+  });
+
+  it("still deletes a monitor an earlier version created for this PR", async () => {
+    const { client, calls } = makeClient({
+      "GET /v1/monitors": page([monitor(M1, NAME, { description: `${OWNED}  ` })]),
+      [`DELETE /v1/monitors/${M1}`]: json(200, { id: M1, deleted: true }),
+    });
+    await expect(deleteMonitor(ctx(client, {}, { github }).c)).resolves.toMatchObject({ deleted: "true", "monitor-ids": M1 });
+    expect(calls.filter((x) => x.method === "DELETE")).toHaveLength(1);
   });
 
   it("is a no-op when no monitor has the name", async () => {
@@ -560,6 +613,20 @@ describe("helpers", () => {
     expect(name).toHaveLength(100);
     expect(name.endsWith(" PR #12345 preview")).toBe(true);
     expect(name.startsWith("acme/rrr")).toBe(true);
+  });
+
+  it("reads only a marker at the end of a description, preceded by whitespace", () => {
+    expect(trailingMarker("Preview. [uptimely-action:acme/web#42]")).toBe("[uptimely-action:acme/web#42]");
+    expect(trailingMarker("[uptimely-action:acme/web#42]")).toBe("[uptimely-action:acme/web#42]");
+    expect(trailingMarker("x [uptimely-action:acme/web#42]  \n")).toBe("[uptimely-action:acme/web#42]");
+    expect(trailingMarker("x [uptimely-action:acme/web]")).toBe("[uptimely-action:acme/web]");
+    expect(trailingMarker("x [uptimely-action]")).toBe("[uptimely-action]");
+    expect(trailingMarker("x [uptimely-action:acme/web#42] y")).toBe("");
+    expect(trailingMarker("x[uptimely-action:acme/web#42]")).toBe("");
+    expect(trailingMarker("x [uptimely-action:acme/web#42")).toBe("");
+    expect(trailingMarker("x [uptimely-action:acme/web#42a]")).toBe("");
+    expect(trailingMarker("[uptimely-action:a b/c#1]")).toBe("");
+    expect(trailingMarker(null)).toBe("");
   });
 
   it("builds an ownership marker per repo and PR", () => {

@@ -220,6 +220,20 @@ export function createClient(options) {
   return { request, listAll, baseUrl: root };
 }
 
+/**
+ * A warning when the API key is about to go to a host that is not Uptimely's
+ * (getuptimely.com or a subdomain). A custom api-url is allowed, for a
+ * self-hosted or staging API, but it is the place the key is sent, so say so.
+ * Local test servers are not warned about.
+ * @returns {string | null}
+ */
+export function unofficialApiHostWarning(baseUrl) {
+  const { hostname } = new URL(baseUrl);
+  if (hostname === "localhost" || hostname === "127.0.0.1") return null;
+  if (hostname === "getuptimely.com" || hostname.endsWith(".getuptimely.com")) return null;
+  return `api-url points at ${hostname}, not getuptimely.com. The API key is sent to that host with every request; use a custom api-url only for an API you operate.`;
+}
+
 export function normalizeBaseUrl(value) {
   let url;
   try {

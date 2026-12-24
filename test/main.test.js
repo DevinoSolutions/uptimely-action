@@ -50,6 +50,24 @@ describe("run()", () => {
     expect(state.outputs).toEqual({ "monitor-id": M1, status: "Operational" });
   });
 
+  it("warns when api-url is not an Uptimely host, and still runs; the default host gets no warning", async () => {
+    const check = (apiUrl) => {
+      const inputs = { operation: "check", "api-key": KEY, "monitor-id": M1, "wait-for-new-check": "false" };
+      if (apiUrl) inputs["api-url"] = apiUrl;
+      return fakeCore(inputs);
+    };
+    const mock = () => mockFetch({ [`GET /v1/monitors/${M1}`]: json(200, monitor(M1, "Web")) });
+
+    const custom = check("https://api.example.com");
+    await run({ core: custom.core, fetchImpl: mock().fetchImpl, sleep: async () => {}, env: {} });
+    expect(custom.state.warning.join("\n")).toMatch(/api-url points at api\.example\.com, not getuptimely\.com/);
+    expect(custom.state.failed).toBeNull();
+
+    const official = check("");
+    await run({ core: official.core, fetchImpl: mock().fetchImpl, sleep: async () => {}, env: {} });
+    expect(official.state.warning).toEqual([]);
+  });
+
   it("fails on an unknown operation and lists the valid ones", async () => {
     const { core, state } = fakeCore({ operation: "pause", "api-key": KEY });
     await run({ core, fetchImpl: async () => new Response("{}"), env: {} });

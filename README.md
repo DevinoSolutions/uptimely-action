@@ -156,7 +156,7 @@ jobs:
           api-key: ${{ secrets.UPTIMELY_API_KEY }}
 ```
 
-On `pull_request` events the monitor is named `<owner>/<repo> PR #<number> preview` (a long repository name is shortened; the PR number is always kept). Its description ends with an ownership marker, `[uptimely-action:<owner>/<repo>#<number>]`, and the action only reuses, re-points or deletes monitors that carry the marker for the same repository and PR:
+On `pull_request` events the monitor is named `<owner>/<repo> PR #<number> preview` (a long repository name is shortened; the PR number is always kept). Its description ends with an ownership marker, `[uptimely-action:<owner>/<repo>#<number>]`, and the action only reuses, re-points or deletes monitors whose description ends with the marker for the same repository and PR. Marker-shaped text anywhere else in a description is ignored, and a `description` input has any `[uptimely-action...]` text turned into `(uptimely-action...)` so it cannot pose as a marker. Monitors created by earlier versions of the action end with the same marker, so they are still recognised:
 
 - Every push to the PR reuses the same monitor (`created: false`). If the preview URL changed, the monitor is pointed at the new one (`updated: true`).
 - A monitor this action made for the PR that already watches the same URL is reused rather than duplicated.
@@ -193,7 +193,7 @@ If a check was already running when a preview's URL was changed, its result for 
 |---|---|---|---|
 | `operation` | all | (required) | `mute`, `unmute`, `create-preview-monitor`, `delete-monitor` or `check` |
 | `api-key` | all | (required) | Uptimely project API key. Masked in logs |
-| `api-url` | all | `https://app.getuptimely.com` | API base URL (must be https) |
+| `api-url` | all | `https://app.getuptimely.com` | API base URL. Must be `https` (plain `http` only for `localhost` / `127.0.0.1`). The API key is sent to this host with every request, so the step prints a warning when it is not `getuptimely.com` or a subdomain. Use a custom value only for an API you operate, and never fill it from untrusted input |
 | `fail-on-error` | all | `true` | `false` reports an error as a warning and keeps the step green |
 | `monitor-ids` | mute, unmute | | Monitor ids, comma- or newline-separated |
 | `labels` | mute, unmute | | Label names. Selects every monitor that carries one of them |
@@ -201,7 +201,7 @@ If a check was already running when a preview's URL was changed, its result for 
 | `url` | create-preview-monitor | | Preview URL to monitor |
 | `name` | create, delete, check | PR-based name | Monitor name. Create and delete only touch monitors with this name that carry the ownership marker |
 | `monitor-type` | create, delete | `Website` | `Website` or `API`. For delete, an optional filter |
-| `description` | create-preview-monitor | generated | Monitor description. The ownership marker is always appended |
+| `description` | create-preview-monitor | generated | Monitor description. The ownership marker is always appended as the last thing; marker-shaped text in the value is neutralised |
 | `monitoring-interval` | create-preview-monitor | Uptimely default (`*/5 * * * *`) | Cron-shaped check cadence |
 | `failure-threshold` | create-preview-monitor | Uptimely default (2) | Consecutive failed checks before an incident (1-10) |
 | `monitor-id` | delete, check | | Monitor id. Takes precedence over `name` |
